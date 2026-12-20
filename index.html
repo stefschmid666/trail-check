@@ -40,6 +40,21 @@
   .bar div{width:100%;background:var(--b);border-radius:3px 3px 0 0;min-height:1px}
   .bar.fut div{background:repeating-linear-gradient(45deg,var(--b),var(--b) 3px,#2e5f86 3px,#2e5f86 6px)}
   .lbl{display:flex;gap:4px}.lbl span{flex:1;text-align:center;font-size:10px;color:var(--mut)}
+  .chart{display:grid;column-gap:3px;margin-top:10px;grid-template-rows:auto 96px auto auto}
+  .line{position:relative;z-index:1;width:100%;height:100%;overflow:visible;pointer-events:none}
+  .line .grid{stroke:#ffffff12;stroke-width:1}
+  .axis{position:relative}.axis span{position:absolute;right:4px;transform:translateY(-50%);font-size:9.5px;font-weight:600}
+  .cell{text-align:center;font-size:10px;color:var(--mut);white-space:nowrap}
+  .val{color:var(--txt);font-size:10.5px;align-self:end}
+  .bar2{display:flex;align-items:flex-end;border-bottom:1px solid #3a434c}
+  .b{width:100%;background:var(--b);opacity:.45;border-radius:3px 3px 0 0;min-height:0}
+  .b.fut{background:repeating-linear-gradient(45deg,var(--b),var(--b) 3px,#2e5f86 3px,#2e5f86 6px)}
+  .day{padding-top:2px}.day.tod{color:var(--txt);font-weight:700}
+  .fog{color:#b8c4ce;font-size:9.5px;min-height:13px}
+  .brk{margin-top:5px;border:1px solid #56616c;border-top:0;height:7px;border-radius:0 0 4px 4px;position:relative;text-align:center}
+  .brk span{position:relative;top:4px;background:var(--card);padding:0 4px;font-size:11px;color:var(--txt);white-space:nowrap}
+  .brk.fut{border-style:dashed}.brk.fut span{color:var(--mut)}
+  .brk{margin-bottom:10px}
   table{width:100%;font-size:12px;color:var(--mut);margin-top:6px;border-collapse:collapse}
   td{padding:2px 0}td:last-child{text-align:right;color:var(--txt)}
   select{background:var(--card2);color:var(--txt);border:0;border-radius:8px;padding:4px 6px;font:inherit;font-size:13px}
@@ -68,9 +83,9 @@
 <script>
 // ---------- Orte ----------
 const SPOTS = [
-  {id:"wasserburg", g:"home", name:"Wasserburg (Bodensee)", lat:47.574, lon:9.630, soil:"normal"},
   {id:"tettnang",   g:"home", name:"Tettnang",              lat:47.669, lon:9.588, soil:"normal"},
-  {id:"pfaender",   g:"home", name:"Pfänder (Bregenz)",     lat:47.508, lon:9.776, elev:900, soil:"langsam"},
+  {id:"ravensburg", g:"home", name:"Ravensburg",            lat:47.782, lon:9.612, soil:"normal"},
+  {id:"weingarten", g:"home", name:"Weingarten",            lat:47.810, lon:9.640, soil:"normal"},
   {id:"hindelang",  g:"park", name:"Bikepark Hindelang",    lat:47.522, lon:10.392, elev:1150, soil:"normal"},
   {id:"brandnertal",g:"park", name:"Bikepark Brandnertal",  lat:47.103, lon:9.737, elev:1300, soil:"normal"},
   {id:"serfaus",    g:"park", name:"Serfaus-Fiss-Ladis",    lat:47.040, lon:10.605, elev:1900, soil:"schnell"},
@@ -186,28 +201,23 @@ function evaluate(data, spot){
   let lastRain = null;
   for (let i=iNow;i>=0;i--) if ((h.precipitation[i]||0) >= 0.3){ lastRain = iNow-i; break; }
 
+  let fog48 = 0, fog7 = 0;
+  for (let i=Math.max(0,iNow-167); i<=iNow; i++) if (isFog(h,i)){ fog7++; if (i > iNow-48) fog48++; }
   let why = [];
   if (cur.k === "Schnee") why.push(cur.why);
-  why.push(`48 h: ${r48.toFixed(1)} mm`, `7 T: ${r7d.toFixed(0)} mm`);
-  let fogH = 0; for (let i=Math.max(0,iNow-47); i<=iNow; i++) if (isFog(h,i)) fogH++;
-  if (fogH >= 3) why.push(`${fogH} h Nebel`);
-  why.push(lastRain==null ? "seit 7 Tagen kein Regen" : lastRain===0 ? "regnet gerade" : `letzter Regen vor ${lastRain<48? lastRain+" h" : Math.round(lastRain/24)+" T"}`);
 
-  // Vorschau: nächste 3 Tage, jeweils 14 Uhr
-  const fc = [];
-  const today = new Date(); today.setHours(0,0,0,0);
-  for (let d=1; d<=3; d++){
-    const target = new Date(today.getTime() + d*864e5); target.setHours(14);
-    const idx = h.time.findIndex(t => new Date(t).getTime() >= target.getTime());
-    if (idx > 0) fc.push({day: target.toLocaleDateString("de-DE",{weekday:"short"}), ...assess(h, idx, bucket)});
-  }
-
-  // Tagessummen für die Balken: 7 Tage zurück + 3 voraus
-  const days = {};
-  h.time.forEach((t,i) => { const k=t.slice(0,10); (days[k] ||= {p:0, et:0, tmax:-99, tmin:99}); days[k].p += h.precipitation[i]||0; days[k].et += h.et0_fao_evapotranspiration[i]||0; days[k].tmax=Math.max(days[k].tmax,h.temperature_2m[i]); days[k].tmin=Math.min(days[k].tmin,h.temperature_2m[i]); });
+  // Tagessummen + Zustand pro Tag (14 Uhr; heute = jetzt), angezeigt: 7 Tage zurück + Prognose
+  const allDays = {};
+  h.time.forEach((t,i) => { const k=t.slice(0,10); (allDays[k] ||= {p:0, fog:0}); allDays[k].p += h.precipitation[i]||0; if (isFog(h,i)) allDays[k].fog++; });
   const todayKey = h.time[iNow].slice(0,10);
+  const minKey = new Date(new Date(todayKey).getTime() - 7*864e5).toISOString().slice(0,10);
+  const days = {};
+  Object.keys(allDays).filter(k => k >= minKey).forEach(k => {
+    let idx = k === todayKey ? iNow : h.time.indexOf(k+"T14:00");
+    days[k] = {...allDays[k], st: idx >= 0 ? assess(h, idx, bucket) : null};
+  });
 
-  return {cur, why:why.join(" · "), fc, days, todayKey, soil,
+  return {cur, why:why.join(" · "), days, todayKey, soil, sums:{r48, r7d, fog48, fog7},
     details:{bucket:bucket[iNow], sm:h.soil_moisture_0_to_1cm[iNow], soilT:h.soil_temperature_0cm[iNow], temp:h.temperature_2m[iNow], et72, snow:h.snow_depth[iNow]}};
 }
 
@@ -217,7 +227,7 @@ async function fetchSpots(spots){
   const p = new URLSearchParams({
     latitude: spots.map(s=>s.lat).join(","),
     longitude: spots.map(s=>s.lon).join(","),
-    hourly: HOURLY, past_days: 7, forecast_days: 4, timezone: "Europe/Berlin"
+    hourly: HOURLY, past_days: 14, forecast_days: 4, timezone: "Europe/Berlin"
   });
   if (spots.every(s=>s.elev)) p.set("elevation", spots.map(s=>s.elev).join(","));
   else if (spots.some(s=>s.elev)) p.set("elevation", spots.map(s=>s.elev ?? "nan").join(","));
@@ -231,20 +241,37 @@ async function fetchSpots(spots){
 function card(spot, ev){
   const c = ev.cur;
   const keys = Object.keys(ev.days);
+  const n = keys.length, ti = keys.indexOf(ev.todayKey);
   const maxP = Math.max(5, ...keys.map(k=>ev.days[k].p));
-  const bars = keys.map(k => {
-    const d = ev.days[k]; const fut = k > ev.todayKey;
-    return `<div class="bar ${fut?"fut":""}" title="${d.p.toFixed(1)} mm"><span>${d.p>=0.5?d.p.toFixed(0):""}</span><div style="height:${(d.p/maxP*100).toFixed(0)}%"></div></div>`;
-  }).join("");
-  const lbls = keys.map(k => `<span style="${k===ev.todayKey?"color:var(--txt);font-weight:700":""}">${new Date(k).toLocaleDateString("de-DE",{weekday:"narrow"})}</span>`).join("");
+  const fmt = p => p < 0.1 ? "" : p < 10 ? p.toFixed(1).replace(".", ",") : p.toFixed(0);
+  const col = (k, row, html, cls="") => `<div class="cell ${cls}" style="grid-column:${keys.indexOf(k)+2};grid-row:${row}">${html}</div>`;
+  let cells = "";
+  keys.forEach(k => {
+    const d = ev.days[k], fut = k > ev.todayKey, tod = k === ev.todayKey;
+    cells += col(k,1, fmt(d.p), "val");
+    cells += col(k,2, `<div class="b ${fut?"fut":""}" style="height:${(d.p/maxP*100).toFixed(0)}%"></div>`, "bar2");
+    cells += col(k,3, new Date(k).toLocaleDateString("de-DE",{weekday:"short"}).slice(0,2), tod?"day tod":"day");
+    cells += col(k,4, d.fog ? `☁${d.fog}h` : "", "fog");
+  });
+  // Zustandslinie über den Balken: Trocken unten … Matschig oben
+  const AX = ["Trocken","Griffig","Feucht","Nass","Matsch"];
+  const yOf = st => st.lvl >= 0 ? 92 - st.lvl*21 : 50;
+  const pts = keys.map((k,i) => ({x:(i+0.5)/n*100, st:ev.days[k].st, fut:k>ev.todayKey, tod:k===ev.todayKey})).filter(p=>p.st);
+  let svg = AX.map((_,l)=>`<line x1="0" x2="100%" y1="${92-l*21}%" y2="${92-l*21}%" class="grid"/>`).join("");
+  for (let i=1;i<pts.length;i++){ const a=pts[i-1], b=pts[i];
+    svg += `<line x1="${a.x}%" y1="${yOf(a.st)}%" x2="${b.x}%" y2="${yOf(b.st)}%" stroke="${b.st.c}" stroke-width="2.5" ${b.fut?'stroke-dasharray="4 3"':""} stroke-linecap="round"/>`; }
+  svg += pts.map(p=>`<circle cx="${p.x}%" cy="${yOf(p.st)}%" r="${p.tod?6:4}" fill="${p.st.c}" stroke="var(--card)" stroke-width="1.5"/>${p.st.lvl<0?`<text x="${p.x}%" y="${yOf(p.st)-12}%" text-anchor="middle" font-size="10" fill="${p.st.c}">${p.st.k==="Schnee"?"❄":"🧊"}</text>`:""}`).join("");
+  const axis = AX.map((t,l)=>`<span style="top:${92-l*21}%;color:${LEVELS[l].c}">${t}</span>`).join("");
+  cells += `<div class="axis" style="grid-column:1;grid-row:2">${axis}</div>`;
+  cells += `<svg class="line" style="grid-column:2 / ${n+2};grid-row:2">${svg}</svg>`;
+  const chart = `<div class="chart" style="grid-template-columns:40px repeat(${n},1fr)">${cells}</div>`;
   const soilOpts = Object.entries(SOIL).map(([k,v])=>`<option value="${k}" ${k===ev.soil?"selected":""}>${v.label}</option>`).join("");
   const D = ev.details;
   return `<div class="card" style="--c:${c.c}">
     <div class="top"><div class="name">${spot.name}</div><div class="badge"><span class="dot"></span>${c.k}</div></div>
-    <div class="why">${c.txt} · ${ev.why}</div>
-    <div class="fc">${ev.fc.map(f=>`<span class="chip" style="--c:${f.c}"><i></i>${f.day} ${f.k}</span>`).join("")}</div>
+    <div class="why">${c.txt}${ev.why?" · "+ev.why:""}</div>
+    ${chart}
     <details><summary>Details</summary>
-      <div class="bars">${bars}</div><div class="lbl">${lbls}</div>
       <table>
         <tr><td>Wasserkonto (Modell)</td><td>${D.bucket.toFixed(1)} mm</td></tr>
         <tr><td>Bodenfeuchte 0–1 cm</td><td>${D.sm!=null?(D.sm*100).toFixed(0)+" %":"–"}</td></tr>
