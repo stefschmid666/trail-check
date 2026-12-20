@@ -210,7 +210,7 @@ function evaluate(data, spot){
   const allDays = {};
   h.time.forEach((t,i) => { const k=t.slice(0,10); (allDays[k] ||= {p:0, fog:0}); allDays[k].p += h.precipitation[i]||0; if (isFog(h,i)) allDays[k].fog++; });
   const todayKey = h.time[iNow].slice(0,10);
-  const minKey = new Date(new Date(todayKey).getTime() - 7*864e5).toISOString().slice(0,10);
+  const minKey = new Date(new Date(todayKey).getTime() - 5*864e5).toISOString().slice(0,10);
   const days = {};
   Object.keys(allDays).filter(k => k >= minKey).forEach(k => {
     let idx = k === todayKey ? iNow : h.time.indexOf(k+"T14:00");
@@ -227,7 +227,7 @@ async function fetchSpots(spots){
   const p = new URLSearchParams({
     latitude: spots.map(s=>s.lat).join(","),
     longitude: spots.map(s=>s.lon).join(","),
-    hourly: HOURLY, past_days: 14, forecast_days: 4, timezone: "Europe/Berlin"
+    hourly: HOURLY, past_days: 14, forecast_days: 7, timezone: "Europe/Berlin"
   });
   if (spots.every(s=>s.elev)) p.set("elevation", spots.map(s=>s.elev).join(","));
   else if (spots.some(s=>s.elev)) p.set("elevation", spots.map(s=>s.elev ?? "nan").join(","));
@@ -256,11 +256,11 @@ function card(spot, ev){
   // Zustandslinie über den Balken: Trocken unten … Matschig oben
   const AX = ["Trocken","Griffig","Feucht","Nass","Matsch"];
   const yOf = st => st.lvl >= 0 ? 92 - st.lvl*21 : 50;
-  const pts = keys.map((k,i) => ({x:(i+0.5)/n*100, st:ev.days[k].st, fut:k>ev.todayKey, tod:k===ev.todayKey})).filter(p=>p.st);
+  const pts = keys.map((k,i) => ({x:(i+0.5)/n*100, st:ev.days[k].st, fut:k>ev.todayKey, tod:k===ev.todayKey, far:i-ti>3})).filter(p=>p.st);
   let svg = AX.map((_,l)=>`<line x1="0" x2="100%" y1="${92-l*21}%" y2="${92-l*21}%" class="grid"/>`).join("");
   for (let i=1;i<pts.length;i++){ const a=pts[i-1], b=pts[i];
-    svg += `<line x1="${a.x}%" y1="${yOf(a.st)}%" x2="${b.x}%" y2="${yOf(b.st)}%" stroke="${b.st.c}" stroke-width="2.5" ${b.fut?'stroke-dasharray="4 3"':""} stroke-linecap="round"/>`; }
-  svg += pts.map(p=>`<circle cx="${p.x}%" cy="${yOf(p.st)}%" r="${p.tod?6:4}" fill="${p.st.c}" stroke="var(--card)" stroke-width="1.5"/>${p.st.lvl<0?`<text x="${p.x}%" y="${yOf(p.st)-12}%" text-anchor="middle" font-size="10" fill="${p.st.c}">${p.st.k==="Schnee"?"❄":"🧊"}</text>`:""}`).join("");
+    svg += `<line x1="${a.x}%" y1="${yOf(a.st)}%" x2="${b.x}%" y2="${yOf(b.st)}%" stroke="${b.st.c}" stroke-width="2.5" ${b.fut?'stroke-dasharray="4 3"':""} stroke-linecap="round" ${b.far?'opacity=".4"':""}/>`; }
+  svg += pts.map(p=>`<circle cx="${p.x}%" cy="${yOf(p.st)}%" r="${p.tod?6:4}" fill="${p.st.c}" ${p.far?'opacity=".4"':""} stroke="var(--card)" stroke-width="1.5"/>${p.st.lvl<0?`<text x="${p.x}%" y="${yOf(p.st)-12}%" text-anchor="middle" font-size="10" fill="${p.st.c}">${p.st.k==="Schnee"?"❄":"🧊"}</text>`:""}`).join("");
   const axis = AX.map((t,l)=>`<span style="top:${92-l*21}%;color:${LEVELS[l].c}">${t}</span>`).join("");
   cells += `<div class="axis" style="grid-column:1;grid-row:2">${axis}</div>`;
   cells += `<svg class="line" style="grid-column:2 / ${n+2};grid-row:2">${svg}</svg>`;
