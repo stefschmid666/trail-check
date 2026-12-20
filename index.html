@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14181c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Trail-Check">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>Trail-Check</title>
+<style>
+  :root{
+    --bg:#14181c; --card:#1e242a; --card2:#262d34; --txt:#e8ecef; --mut:#9aa6b1;
+    --g:#3fbf6b; --lg:#9ccc3f; --y:#f2c230; --o:#f08a24; --r:#e5484d; --b:#5aa9e6; --w:#dfe8f0;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:env(safe-area-inset-top) 0 40px}
+  header{padding:16px 16px 8px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+  h1{font-size:20px;margin:0}
+  .sub{color:var(--mut);font-size:12px}
+  button{background:var(--card2);color:var(--txt);border:0;border-radius:10px;padding:8px 12px;font:inherit;cursor:pointer}
+  .tabs{display:flex;gap:6px;padding:0 16px 10px}
+  .tabs button.on{background:var(--txt);color:var(--bg)}
+  main{padding:0 12px;display:grid;gap:10px}
+  .card{background:var(--card);border-radius:14px;padding:12px 14px;border-left:6px solid var(--c,#555)}
+  .top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+  .name{font-weight:650;font-size:16px}
+  .badge{display:inline-flex;align-items:center;gap:6px;font-weight:700;color:var(--c)}
+  .dot{width:12px;height:12px;border-radius:50%;background:var(--c);box-shadow:0 0 8px var(--c)}
+  .why{color:var(--mut);font-size:13px;margin-top:4px}
+  .fc{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+  .chip{background:var(--card2);border-radius:8px;padding:3px 8px;font-size:12px;display:flex;align-items:center;gap:5px}
+  .chip i{width:8px;height:8px;border-radius:50%;background:var(--c);display:inline-block}
+  details{margin-top:8px}
+  summary{color:var(--mut);font-size:13px;cursor:pointer}
+  .bars{display:flex;align-items:flex-end;gap:4px;height:70px;margin:10px 0 2px}
+  .bar{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:10px;color:var(--mut);height:100%}
+  .bar div{width:100%;background:var(--b);border-radius:3px 3px 0 0;min-height:1px}
+  .bar.fut div{background:repeating-linear-gradient(45deg,var(--b),var(--b) 3px,#2e5f86 3px,#2e5f86 6px)}
+  .lbl{display:flex;gap:4px}.lbl span{flex:1;text-align:center;font-size:10px;color:var(--mut)}
+  table{width:100%;font-size:12px;color:var(--mut);margin-top:6px;border-collapse:collapse}
+  td{padding:2px 0}td:last-child{text-align:right;color:var(--txt)}
+  select{background:var(--card2);color:var(--txt);border:0;border-radius:8px;padding:4px 6px;font:inherit;font-size:13px}
+  .err{color:var(--r);padding:16px}
+  .legend{padding:14px 16px;color:var(--mut);font-size:12px}
+  .legend b{color:var(--txt)}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>🚵 Trail-Check</h1><div class="sub" id="stamp">lade …</div></div>
+  <button id="reload" title="Neu laden">↻</button>
+</header>
+<div class="tabs">
+  <button data-g="home" class="on">Hometrails</button>
+  <button data-g="park">Bikeparks</button>
+  <button id="gps">📍 Hier</button>
+</div>
+<main id="list"></main>
+<div class="legend">
+  <b>So wird geschätzt:</b> Ein einfaches Boden-Wasserkonto, Stunde für Stunde über die letzten 7 Tage. Regen füllt es auf. Verdunstung (ET₀) und Versickerung leeren es wieder. Wie schnell der Boden trocknet, stellst du pro Ort mit dem Bodentyp ein. Zusätzlich fließen die modellierte Bodenfeuchte (0–1 cm), Frost und Schneehöhe ein.
+  Ampel: <b style="color:var(--g)">Trocken</b> · <b style="color:var(--lg)">Griffig</b> · <b style="color:var(--y)">Feucht</b> · <b style="color:var(--o)">Nass</b> · <b style="color:var(--r)">Matschig</b> · <b style="color:var(--b)">Gefroren</b> · <b style="color:var(--w)">Schnee</b>.
+  Das ist eine Schätzung, kein Trail-Report. Waldboden, Lehm und Wurzeln bleiben oft länger rutschig.<br>Wetterdaten: <a style="color:var(--mut)" href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0)
+</div>
+
+<script>
+// ---------- Orte ----------
+const SPOTS = [
+  {id:"wasserburg", g:"home", name:"Wasserburg (Bodensee)", lat:47.574, lon:9.630, soil:"normal"},
+  {id:"tettnang",   g:"home", name:"Tettnang",              lat:47.669, lon:9.588, soil:"normal"},
+  {id:"pfaender",   g:"home", name:"Pfänder (Bregenz)",     lat:47.508, lon:9.776, elev:900, soil:"langsam"},
+  {id:"hindelang",  g:"park", name:"Bikepark Hindelang",    lat:47.522, lon:10.392, elev:1150, soil:"normal"},
+  {id:"brandnertal",g:"park", name:"Bikepark Brandnertal",  lat:47.103, lon:9.737, elev:1300, soil:"normal"},
+  {id:"serfaus",    g:"park", name:"Serfaus-Fiss-Ladis",    lat:47.040, lon:10.605, elev:1900, soil:"schnell"},
+  {id:"geisskopf",  g:"park", name:"Bikepark Geißkopf",     lat:48.917, lon:13.073, elev:900, soil:"normal"},
+  {id:"lacblanc",   g:"park", name:"Lac Blanc Bike Park",   lat:48.128, lon:7.093, elev:1000, soil:"normal"},
+];
+
+// Bodentyp: wie stark die Verdunstung den Boden trocknet + wie schnell Wasser versickert (pro Tag)
+const SOIL = {
+  schnell:{label:"steinig / schnell", dry:1.0, retain:0.70},
+  normal: {label:"normal",            dry:0.75, retain:0.82},
+  langsam:{label:"lehmig / Wald",     dry:0.5, retain:0.90},
+};
+
+const LEVELS = [
+  {k:"Trocken",  c:"var(--g)",  txt:"staubig bis griffig"},
+  {k:"Griffig",  c:"var(--lg)", txt:"leicht feucht, beste Haftung"},
+  {k:"Feucht",   c:"var(--y)",  txt:"Wurzeln & Steine rutschig"},
+  {k:"Nass",     c:"var(--o)",  txt:"schmierig, Trails schonen"},
+  {k:"Matschig", c:"var(--r)",  txt:"tiefer Boden, besser warten"},
+];
+const FROZEN = {k:"Gefroren", c:"var(--b)", txt:"harter Boden, auf Eis achten"};
+const SNOW   = {k:"Schnee",   c:"var(--w)", txt:"Schneedecke"};
+
+// ---------- Speicher (Bodentyp pro Ort) ----------
+const store = {
+  get(k,d){try{const v=localStorage.getItem("tc_"+k);return v==null?d:JSON.parse(v)}catch(e){return d}},
+  set(k,v){try{localStorage.setItem("tc_"+k,JSON.stringify(v))}catch(e){}}
+};
+let group = store.get("group","home");
+let gpsSpot = null;
+
+// ---------- Modell ----------
+// Nebelniederschlag am Boden: realistisch ca. 0,02–0,1 mm/h, hier vorsichtig 0,05 mm/h
+const FOG_MM_PER_H = 0.05;
+function isFog(h, i){
+  const rh = h.relative_humidity_2m?.[i], vis = h.visibility?.[i], wind = h.wind_speed_10m?.[i];
+  if (rh == null || (h.precipitation[i]||0) > 0.1) return false;
+  if (vis != null) return rh >= 97 && vis < 1000;
+  return rh >= 98 && (wind == null || wind < 15);
+}
+
+// Läuft stündlich über die Zeitreihe und gibt für jede Stunde den "Wasserstand" (mm) zurück.
+function waterBalance(h, soilKey){
+  const s = SOIL[soilKey] || SOIL.normal;
+  const retainH = Math.pow(s.retain, 1/24);
+  const out = []; let b = 0;
+  for (let i=0;i<h.time.length;i++){
+    const fog = isFog(h, i);
+    // Nebel: kein eigener Sonderfall – er liefert nur etwas Wasser (Nebelniederschlag) und stoppt die Verdunstung.
+    // Die Ampel-Grenzen sind dieselben wie bei Regen.
+    const p = (h.precipitation[i] || 0) + (fog ? FOG_MM_PER_H : 0);
+    const et = fog ? 0 : (h.et0_fao_evapotranspiration[i] || 0) * s.dry;
+    // Regen auf gefrorenen Boden bzw. Schneefall füllt das Konto erst bei Tauwetter
+    const t = h.temperature_2m[i];
+    const rainPart = t < 0.5 ? 0 : p;
+    b = Math.max(0, b*retainH + rainPart - et);
+    out.push(b);
+  }
+  return out;
+}
+
+function levelFromBucket(b){
+  if (b < 1.5) return 0;
+  if (b < 5)   return 1;
+  if (b < 10)  return 2;
+  if (b < 18)  return 3;
+  return 4;
+}
+function levelFromSoilMoisture(sm){ // m³/m³, oberste 1 cm
+  if (sm == null) return 0;
+  if (sm < 0.18) return 0;
+  if (sm < 0.26) return 1;
+  if (sm < 0.33) return 2;
+  if (sm < 0.40) return 3;
+  return 4;
+}
+
+function assess(h, i, bucket){
+  const snow = h.snow_depth[i] || 0;
+  if (snow >= 0.02) return {...SNOW, why:`${Math.round(snow*100)} cm Schnee`};
+  const soilT = h.soil_temperature_0cm[i];
+  const tMin24 = Math.min(...h.soil_temperature_0cm.slice(Math.max(0,i-12), i+1));
+  let lvl = levelFromBucket(bucket[i]);
+  const smLvl = levelFromSoilMoisture(h.soil_moisture_0_to_1cm[i]);
+  // Bodenfeuchte als zweite Meinung: hebt maximal um eine Stufe an bzw. senkt um eine Stufe ab
+  if (smLvl > lvl) lvl = Math.min(lvl+1, smLvl);
+  else if (smLvl < lvl - 1) lvl = lvl - 1;
+  // Regnet es gerade?
+  const rainNow = (h.precipitation[i]||0) + (h.precipitation[i-1]||0);
+  if (rainNow >= 1 && lvl < 3) lvl = 3;
+  else if (rainNow >= 0.3 && lvl < 2) lvl = 2;
+  if (soilT < -0.5 && tMin24 < -0.5 && lvl <= 2) return {...FROZEN, lvl:-1};
+  const L = {...LEVELS[lvl], lvl};
+  if (soilT <= 1 && lvl >= 2) L.txt += ", evtl. Tauwetter";
+  return L;
+}
+
+function sum(arr, a, b){ let s=0; for(let i=Math.max(0,a);i<b;i++) s+= arr[i]||0; return s; }
+
+function evaluate(data, spot){
+  const h = data.hourly;
+  const now = Date.now();
+  let iNow = h.time.findIndex(t => new Date(t).getTime() > now) - 1;
+  if (iNow < 0) iNow = h.time.length-1;
+  const soil = store.get("soil_"+spot.id, spot.soil || "normal");
+  const bucket = waterBalance(h, soil);
+  const cur = assess(h, iNow, bucket);
+
+  const r48 = sum(h.precipitation, iNow-47, iNow+1);
+  const r7d = sum(h.precipitation, iNow-167, iNow+1);
+  const et72 = sum(h.et0_fao_evapotranspiration, iNow-71, iNow+1);
+  let lastRain = null;
+  for (let i=iNow;i>=0;i--) if ((h.precipitation[i]||0) >= 0.3){ lastRain = iNow-i; break; }
+
+  let why = [];
+  if (cur.k === "Schnee") why.push(cur.why);
+  why.push(`48 h: ${r48.toFixed(1)} mm`, `7 T: ${r7d.toFixed(0)} mm`);
+  let fogH = 0; for (let i=Math.max(0,iNow-47); i<=iNow; i++) if (isFog(h,i)) fogH++;
+  if (fogH >= 3) why.push(`${fogH} h Nebel`);
+  why.push(lastRain==null ? "seit 7 Tagen kein Regen" : lastRain===0 ? "regnet gerade" : `letzter Regen vor ${lastRain<48? lastRain+" h" : Math.round(lastRain/24)+" T"}`);
+
+  // Vorschau: nächste 3 Tage, jeweils 14 Uhr
+  const fc = [];
+  const today = new Date(); today.setHours(0,0,0,0);
+  for (let d=1; d<=3; d++){
+    const target = new Date(today.getTime() + d*864e5); target.setHours(14);
+    const idx = h.time.findIndex(t => new Date(t).getTime() >= target.getTime());
+    if (idx > 0) fc.push({day: target.toLocaleDateString("de-DE",{weekday:"short"}), ...assess(h, idx, bucket)});
+  }
+
+  // Tagessummen für die Balken: 7 Tage zurück + 3 voraus
+  const days = {};
+  h.time.forEach((t,i) => { const k=t.slice(0,10); (days[k] ||= {p:0, et:0, tmax:-99, tmin:99}); days[k].p += h.precipitation[i]||0; days[k].et += h.et0_fao_evapotranspiration[i]||0; days[k].tmax=Math.max(days[k].tmax,h.temperature_2m[i]); days[k].tmin=Math.min(days[k].tmin,h.temperature_2m[i]); });
+  const todayKey = h.time[iNow].slice(0,10);
+
+  return {cur, why:why.join(" · "), fc, days, todayKey, soil,
+    details:{bucket:bucket[iNow], sm:h.soil_moisture_0_to_1cm[iNow], soilT:h.soil_temperature_0cm[iNow], temp:h.temperature_2m[iNow], et72, snow:h.snow_depth[iNow]}};
+}
+
+// ---------- Daten ----------
+const HOURLY = "precipitation,et0_fao_evapotranspiration,temperature_2m,soil_temperature_0cm,soil_moisture_0_to_1cm,snow_depth,relative_humidity_2m,visibility,wind_speed_10m";
+async function fetchSpots(spots){
+  const p = new URLSearchParams({
+    latitude: spots.map(s=>s.lat).join(","),
+    longitude: spots.map(s=>s.lon).join(","),
+    hourly: HOURLY, past_days: 7, forecast_days: 4, timezone: "Europe/Berlin"
+  });
+  if (spots.every(s=>s.elev)) p.set("elevation", spots.map(s=>s.elev).join(","));
+  else if (spots.some(s=>s.elev)) p.set("elevation", spots.map(s=>s.elev ?? "nan").join(","));
+  const r = await fetch("https://api.open-meteo.com/v1/forecast?"+p);
+  const j = await r.json().catch(()=>({}));
+  if (!r.ok || j.error) throw new Error("Open-Meteo: " + (j.reason || "HTTP "+r.status));
+  return Array.isArray(j) ? j : [j];
+}
+
+// ---------- Anzeige ----------
+function card(spot, ev){
+  const c = ev.cur;
+  const keys = Object.keys(ev.days);
+  const maxP = Math.max(5, ...keys.map(k=>ev.days[k].p));
+  const bars = keys.map(k => {
+    const d = ev.days[k]; const fut = k > ev.todayKey;
+    return `<div class="bar ${fut?"fut":""}" title="${d.p.toFixed(1)} mm"><span>${d.p>=0.5?d.p.toFixed(0):""}</span><div style="height:${(d.p/maxP*100).toFixed(0)}%"></div></div>`;
+  }).join("");
+  const lbls = keys.map(k => `<span style="${k===ev.todayKey?"color:var(--txt);font-weight:700":""}">${new Date(k).toLocaleDateString("de-DE",{weekday:"narrow"})}</span>`).join("");
+  const soilOpts = Object.entries(SOIL).map(([k,v])=>`<option value="${k}" ${k===ev.soil?"selected":""}>${v.label}</option>`).join("");
+  const D = ev.details;
+  return `<div class="card" style="--c:${c.c}">
+    <div class="top"><div class="name">${spot.name}</div><div class="badge"><span class="dot"></span>${c.k}</div></div>
+    <div class="why">${c.txt} · ${ev.why}</div>
+    <div class="fc">${ev.fc.map(f=>`<span class="chip" style="--c:${f.c}"><i></i>${f.day} ${f.k}</span>`).join("")}</div>
+    <details><summary>Details</summary>
+      <div class="bars">${bars}</div><div class="lbl">${lbls}</div>
+      <table>
+        <tr><td>Wasserkonto (Modell)</td><td>${D.bucket.toFixed(1)} mm</td></tr>
+        <tr><td>Bodenfeuchte 0–1 cm</td><td>${D.sm!=null?(D.sm*100).toFixed(0)+" %":"–"}</td></tr>
+        <tr><td>Verdunstung (ET₀) 72 h</td><td>${D.et72.toFixed(1)} mm</td></tr>
+        <tr><td>Luft / Boden</td><td>${D.temp?.toFixed(1)} °C / ${D.soilT?.toFixed(1)} °C</td></tr>
+        <tr><td>Schneehöhe</td><td>${((D.snow||0)*100).toFixed(0)} cm</td></tr>
+        <tr><td>Bodentyp</td><td><select data-soil="${spot.id}">${soilOpts}</select></td></tr>
+      </table>
+    </details>
+  </div>`;
+}
+
+let cache = {};
+async function render(){
+  const list = document.getElementById("list");
+  document.querySelectorAll(".tabs button[data-g]").forEach(b=>b.classList.toggle("on", b.dataset.g===group));
+  const spots = group==="gps" && gpsSpot ? [gpsSpot] : SPOTS.filter(s=>s.g===group);
+  list.innerHTML = `<div class="sub" style="padding:8px">lade Wetterdaten …</div>`;
+  try{
+    const key = spots.map(s=>s.id).join("|");
+    if (!cache[key] || Date.now()-cache[key].t > 15*60e3) cache[key] = {t:Date.now(), d: await fetchSpots(spots)};
+    const data = cache[key].d;
+    list.innerHTML = spots.map((s,i)=>card(s, evaluate(data[i], s))).join("");
+    document.getElementById("stamp").textContent = "Stand " + new Date(cache[key].t).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
+  }catch(e){
+    list.innerHTML = `<div class="err">Konnte Wetterdaten nicht laden (${e.message}).</div>`;
+  }
+}
+
+document.addEventListener("change", e => {
+  const id = e.target.dataset?.soil; if (!id) return;
+  store.set("soil_"+id, e.target.value); render();
+});
+document.querySelectorAll(".tabs button[data-g]").forEach(b => b.onclick = () => { group=b.dataset.g; store.set("group",group); render(); });
+document.getElementById("reload").onclick = () => { cache = {}; render(); };
+document.getElementById("gps").onclick = () => {
+  if (!navigator.geolocation) return alert("Standort nicht verfügbar");
+  navigator.geolocation.getCurrentPosition(p => {
+    gpsSpot = {id:"gps", g:"gps", name:"Aktueller Standort", lat:+p.coords.latitude.toFixed(3), lon:+p.coords.longitude.toFixed(3), soil:"normal"};
+    group = "gps";
+    document.querySelectorAll(".tabs button").forEach(b=>b.classList.remove("on"));
+    document.getElementById("gps").classList.add("on");
+    render();
+  }, () => alert("Standort wurde nicht freigegeben"));
+};
+if (group === "gps") group = "home";
+render();
+</script>
+</body>
+</html>
