@@ -29,6 +29,8 @@
   .name{font-weight:650;font-size:16px}
   .badge{display:inline-flex;align-items:center;gap:6px;font-weight:700;color:var(--c)}
   .dot{width:12px;height:12px;border-radius:50%;background:var(--c);box-shadow:0 0 8px var(--c)}
+  .wx{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:13px;color:var(--mut)}
+  .wxt{color:var(--txt);font-weight:600}
   .why{color:var(--mut);font-size:13px;margin-top:4px}
   .fc{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
   .chip{background:var(--card2);border-radius:8px;padding:3px 8px;font-size:12px;display:flex;align-items:center;gap:5px}
@@ -40,10 +42,11 @@
   .bar div{width:100%;background:var(--b);border-radius:3px 3px 0 0;min-height:1px}
   .bar.fut div{background:repeating-linear-gradient(45deg,var(--b),var(--b) 3px,#2e5f86 3px,#2e5f86 6px)}
   .lbl{display:flex;gap:4px}.lbl span{flex:1;text-align:center;font-size:10px;color:var(--mut)}
-  .chart{display:grid;column-gap:3px;margin-top:10px;grid-template-rows:auto 96px auto auto}
+  .chart{display:grid;column-gap:3px;margin-top:10px;grid-template-rows:auto auto auto 96px auto auto}
+  .ic{font-size:14px;line-height:18px}.tt{font-size:10.5px;line-height:12px;color:var(--mut);margin:2px 0 4px}.tt b{color:var(--txt);font-weight:600}.far{opacity:.5}
   .line{position:relative;z-index:1;width:100%;height:100%;overflow:visible;pointer-events:none}
   .line .grid{stroke:#ffffff12;stroke-width:1}
-  .axis{position:relative}.axis span{position:absolute;right:4px;transform:translateY(-50%);font-size:9.5px;font-weight:600}
+  .axis{position:relative;z-index:2;pointer-events:none}.axis span{position:absolute;left:2px;transform:translateY(-100%);font-size:9.5px;font-weight:700;line-height:11px;padding-bottom:1px;text-shadow:0 0 3px var(--card),0 0 3px var(--card)}
   .cell{text-align:center;font-size:10px;color:var(--mut);white-space:nowrap}
   .val{color:var(--txt);font-size:10.5px;align-self:end}
   .bar2{display:flex;align-items:flex-end;border-bottom:1px solid #3a434c}
@@ -208,7 +211,10 @@ function evaluate(data, spot){
 
   // Tagessummen + Zustand pro Tag (14 Uhr; heute = jetzt), angezeigt: 7 Tage zurück + Prognose
   const allDays = {};
-  h.time.forEach((t,i) => { const k=t.slice(0,10); (allDays[k] ||= {p:0, fog:0}); allDays[k].p += h.precipitation[i]||0; if (isFog(h,i)) allDays[k].fog++; });
+  h.time.forEach((t,i) => { const k=t.slice(0,10); (allDays[k] ||= {p:0, fog:0, tmax:-99, tmin:99, codes:[], dayRain:0, dayFog:0}); const D=allDays[k];
+    D.p += h.precipitation[i]||0; if (isFog(h,i)) D.fog++; D.tmax=Math.max(D.tmax,h.temperature_2m[i]); D.tmin=Math.min(D.tmin,h.temperature_2m[i]);
+    const hr=+t.slice(11,13); if (hr>=9 && hr<=17){ D.codes.push(h.weather_code?.[i]); D.dayRain += h.precipitation[i]||0; if (isFog(h,i)) D.dayFog++; } });
+  Object.values(allDays).forEach(D => { D.icon = dayIcon(D); });
   const todayKey = h.time[iNow].slice(0,10);
   const minKey = new Date(new Date(todayKey).getTime() - 5*864e5).toISOString().slice(0,10);
   const days = {};
@@ -218,11 +224,13 @@ function evaluate(data, spot){
   });
 
   return {cur, why:why.join(" · "), days, todayKey, soil, sums:{r48, r7d, fog48, fog7},
+    wx: (() => { const tt = h.time.map((t,i)=>t.startsWith(todayKey)?h.temperature_2m[i]:null).filter(v=>v!=null);
+      return {t:h.temperature_2m[iNow], code:h.weather_code?.[iNow], wind:h.wind_speed_10m?.[iNow], max:Math.max(...tt), min:Math.min(...tt)}; })(),
     details:{bucket:bucket[iNow], sm:h.soil_moisture_0_to_1cm[iNow], soilT:h.soil_temperature_0cm[iNow], temp:h.temperature_2m[iNow], et72, snow:h.snow_depth[iNow]}};
 }
 
 // ---------- Daten ----------
-const HOURLY = "precipitation,et0_fao_evapotranspiration,temperature_2m,soil_temperature_0cm,soil_moisture_0_to_1cm,snow_depth,relative_humidity_2m,visibility,wind_speed_10m";
+const HOURLY = "precipitation,et0_fao_evapotranspiration,temperature_2m,soil_temperature_0cm,soil_moisture_0_to_1cm,snow_depth,relative_humidity_2m,visibility,wind_speed_10m,weather_code";
 async function fetchSpots(spots){
   const p = new URLSearchParams({
     latitude: spots.map(s=>s.lat).join(","),
@@ -237,7 +245,34 @@ async function fetchSpots(spots){
   return Array.isArray(j) ? j : [j];
 }
 
+// Wetter tagsüber (9–17 Uhr) als ein Symbol: Niederschlag vor Nebel vor Himmel
+function dayIcon(D){
+  const c = D.codes.filter(x=>x!=null);
+  if (!c.length) return "";
+  if (c.some(x=>x>=95)) return "⛈️";
+  const snow = c.filter(x=>(x>=71&&x<=77)||x===85||x===86).length, wet = c.filter(x=>(x>=51&&x<=67)||(x>=80&&x<=82)).length;
+  if (snow>=2 || (D.dayRain>=1 && snow>wet)) return "🌨️";
+  if (wet>=2 || D.dayRain>=1) return "🌧️";
+  if (D.dayFog>=4 || c.filter(x=>x===45||x===48).length>=4) return "🌫️";
+  const sky = c.map(x=>x===0?0:x<=2?1:2), avg = sky.reduce((a,b)=>a+b,0)/sky.length;
+  return avg<0.6 ? "☀️" : avg<1.4 ? "🌤️" : "☁️";
+}
+
 // ---------- Anzeige ----------
+function wxInfo(code){
+  if (code == null) return ["", ""];
+  if (code === 0) return ["☀️","Klar"];
+  if (code <= 2) return ["🌤️","Leicht bewölkt"];
+  if (code === 3) return ["☁️","Bedeckt"];
+  if (code <= 48) return ["🌫️","Nebel"];
+  if (code <= 57) return ["🌦️","Niesel"];
+  if (code <= 67) return ["🌧️","Regen"];
+  if (code <= 77) return ["🌨️","Schnee"];
+  if (code <= 82) return ["🌧️","Schauer"];
+  if (code <= 86) return ["🌨️","Schneeschauer"];
+  return ["⛈️","Gewitter"];
+}
+const deg = v => v==null||!isFinite(v) ? "–" : Math.round(v) + "°";
 function card(spot, ev){
   const c = ev.cur;
   const keys = Object.keys(ev.days);
@@ -248,10 +283,13 @@ function card(spot, ev){
   let cells = "";
   keys.forEach(k => {
     const d = ev.days[k], fut = k > ev.todayKey, tod = k === ev.todayKey;
-    cells += col(k,1, fmt(d.p), "val");
-    cells += col(k,2, `<div class="b ${fut?"fut":""}" style="height:${(d.p/maxP*100).toFixed(0)}%"></div>`, "bar2");
-    cells += col(k,3, new Date(k).toLocaleDateString("de-DE",{weekday:"short"}).slice(0,2), tod?"day tod":"day");
-    cells += col(k,4, d.fog ? `☁${d.fog}h` : "", "fog");
+    const dim = keys.indexOf(k) - ti > 3 ? " far" : "";
+    cells += col(k,1, d.icon, "ic"+dim);
+    cells += col(k,2, d.tmax>-99 ? `<b>${Math.round(d.tmax)}°</b><br>${Math.round(d.tmin)}°` : "", "tt"+dim);
+    cells += col(k,3, fmt(d.p), "val");
+    cells += col(k,4, `<div class="b ${fut?"fut":""}" style="height:${(d.p/maxP*100).toFixed(0)}%"></div>`, "bar2");
+    cells += col(k,5, new Date(k).toLocaleDateString("de-DE",{weekday:"short"}).slice(0,2), tod?"day tod":"day");
+    cells += col(k,6, d.fog ? `☁${d.fog}h` : "", "fog");
   });
   // Zustandslinie über den Balken: Trocken unten … Matschig oben
   const AX = ["Trocken","Griffig","Feucht","Nass","Matsch"];
@@ -262,13 +300,14 @@ function card(spot, ev){
     svg += `<line x1="${a.x}%" y1="${yOf(a.st)}%" x2="${b.x}%" y2="${yOf(b.st)}%" stroke="${b.st.c}" stroke-width="2.5" ${b.fut?'stroke-dasharray="4 3"':""} stroke-linecap="round" ${b.far?'opacity=".4"':""}/>`; }
   svg += pts.map(p=>`<circle cx="${p.x}%" cy="${yOf(p.st)}%" r="${p.tod?6:4}" fill="${p.st.c}" ${p.far?'opacity=".4"':""} stroke="var(--card)" stroke-width="1.5"/>${p.st.lvl<0?`<text x="${p.x}%" y="${yOf(p.st)-12}%" text-anchor="middle" font-size="10" fill="${p.st.c}">${p.st.k==="Schnee"?"❄":"🧊"}</text>`:""}`).join("");
   const axis = AX.map((t,l)=>`<span style="top:${92-l*21}%;color:${LEVELS[l].c}">${t}</span>`).join("");
-  cells += `<div class="axis" style="grid-column:1;grid-row:2">${axis}</div>`;
-  cells += `<svg class="line" style="grid-column:2 / ${n+2};grid-row:2">${svg}</svg>`;
-  const chart = `<div class="chart" style="grid-template-columns:40px repeat(${n},1fr)">${cells}</div>`;
+  cells += `<div class="axis" style="grid-column:2 / ${n+2};grid-row:4">${axis}</div>`;
+  cells += `<svg class="line" style="grid-column:2 / ${n+2};grid-row:4">${svg}</svg>`;
+  const chart = `<div class="chart" style="grid-template-columns:0 repeat(${n},1fr)">${cells}</div>`;
   const soilOpts = Object.entries(SOIL).map(([k,v])=>`<option value="${k}" ${k===ev.soil?"selected":""}>${v.label}</option>`).join("");
   const D = ev.details;
   return `<div class="card" style="--c:${c.c}">
     <div class="top"><div class="name">${spot.name}</div><div class="badge"><span class="dot"></span>${c.k}</div></div>
+    <div class="wx">${(([ic,txt])=>`<span class="wxt">${ic} ${ev.wx.t!=null?ev.wx.t.toFixed(1).replace(".",","):"–"} °C</span><span>${txt}</span><span>↑${deg(ev.wx.max)} ↓${deg(ev.wx.min)}</span>${ev.wx.wind!=null?`<span>Wind ${Math.round(ev.wx.wind)} km/h</span>`:""}`)(wxInfo(ev.wx.code))}</div>
     <div class="why">${c.txt}${ev.why?" · "+ev.why:""}</div>
     ${chart}
     <details><summary>Details</summary>
